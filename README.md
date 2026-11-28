@@ -1,65 +1,78 @@
-# AxiOm
+<p align="center"><img src="docs/release/5.0.0/banner.svg" width="100%" alt="AxiOm — VPN на своём ядре: работает при белых списках, сам переключает серверы, режет рекламу"></p>
 
-A multi-platform VPN client (Flutter + sing-box core).
+<p align="center">
+  <a href="https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/latest"><img alt="Последняя версия" src="https://img.shields.io/github/v/release/AxiOm-Labs-Dev/AxiOm-v2?style=flat-square&label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=5B8DEF"></a>
+  <img alt="Платформы" src="https://img.shields.io/badge/Android%20%C2%B7%20Windows%20%C2%B7%20Linux-2B2A28?style=flat-square">
+  <a href="https://t.me/AxiOm_freedom"><img alt="Канал в Telegram" src="https://img.shields.io/badge/Telegram-%D0%BA%D0%B0%D0%BD%D0%B0%D0%BB-43B581?style=flat-square&logo=telegram&logoColor=white"></a>
+</p>
 
-## Highlights / customizations
+**AxiOm** — VPN-клиент для Android, Windows и Linux на своём ядре, сделанном под российские сети. Одно нажатие на глобус — и вы защищены; дальше приложение само следит, чтобы интернет работал.
 
-- **Simplified server picker** — choose a server by **country + transport** (WebSocket /
-  Reality) instead of a raw outbound list, plus an **Auto (fastest)** mode. The last choice
-  is remembered between sessions.
-- **WARP indicator** — when Cloudflare WARP detour is enabled, the picker shows a
-  "Дополнительное шифрование WARP" badge and still lists the underlying servers.
-- **Connection stats bar** — traffic, days, ping and a live **device counter** for the
-  active subscription (with manual refresh). Unlimited traffic/expiry render as `∞`.
-- **Connection timer** that survives the app process being killed in the background.
-- AxiOm branding (Ω) across app icon, splash and UI.
+## ✨ Что умеет
 
-## CLI
+- **⚙️ Своё ядро.** Провайдер не видит, какие зарубежные сайты вы открываете, и не может подсунуть вместо них заглушку. Страницы открываются быстрее.
+- **🧱 Работает при белых списках.** AxiOm замечает их и пишет прямо: «Похоже, белые списки». На Android одним нажатием включается **AxiOm Telemost** — запасной канал через разрешённые сервисы.
+- **🔄 Сам переключает серверы.** Сервер перестал отвечать — AxiOm перейдёт на самый быстрый из рабочих и скажет куда. Если не отвечает ничего, объяснит почему.
+- **🇷🇺 Российские сайты — напрямую.** Банки, Госуслуги, маркетплейсы работают с обычного адреса, выключать VPN ради них не нужно.
+- **🚫 Без рекламы и опасных сайтов** — во всех приложениях и браузерах сразу, без расширений.
+- **💬 Поддержка прямо в приложении** — с фото, видео и голосовыми; ответ придёт туда же и в Telegram.
+- **📱 Виджеты, плитка в шторке и ярлык** на Android; **обновления ставятся сами** на Android и Windows.
 
-The Windows Setup and Linux `.deb` automatically download the latest [SBX](https://github.com/Xenon-Tetraoxide/SBX-VPN-Client) release as `axiom` when installing or upgrading. On Windows, open a new terminal after installation. On Linux, the CLI requires `python3` and `sing-box`.
+<p align="center"><img src="docs/release/5.0.0/switch.svg" width="100%" alt="Автопереключение: сервер перестал отвечать, AxiOm проверил связь и сам перешёл на рабочий"></p>
+
+## 🧭 Как выглядит
+
+| Главная | Серверы | Поддержка |
+| :---: | :---: | :---: |
+| <img src="docs/release/5.0.0/home.png" width="240" alt="Главный экран: «Защищено», глобус, скорость и сервер"> | <img src="docs/release/5.0.0/servers.png" width="240" alt="Серверы: страны с флагами, протоколы и задержка"> | <img src="docs/release/5.0.0/support.png" width="240" alt="Поддержка: обращения и ответы"> |
+
+<p align="center"><img src="docs/release/5.0.0/desktop.png" width="100%" alt="AxiOm на компьютере: главная и серверы в одном окне"></p>
+
+## 🚀 Установка
+
+Файлы — на странице [последнего релиза](https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/latest).
+
+| Платформа | Файл | Как |
+| :--- | :--- | :--- |
+| **Android** | `AxiOm-v…-arm64.apk` | Скачайте и установите. Дальше обновления ставятся сами. |
+| **Windows** | `AxiOm-v…-Setup.exe` | Запустите и разрешите права администратора — они нужны для режима VPN. |
+| **Ubuntu, Debian, Mint** | `AxiOm-v…-amd64.deb` | `sudo apt install ./AxiOm-v…-amd64.deb` |
+| **Другой Linux** | `AxiOm-v…-linux-x64.tar.gz` | Распакуйте и запустите `sudo ./AxiOm/install.sh`. |
+
+Подписку можно купить на [axiomlabs.club](https://axiomlabs.club): там же тарифы и пробный период.
+
+### ⌨️ AxiOm CLI
+
+VPN из терминала для Linux и Windows — отдельная загрузка, [релиз CLI](https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/tag/cli-v1.4.1).
 
 ```text
-axiom import <subscription-url>
+axiom import <ссылка на подписку>
 axiom connect
-axiom update
 ```
 
-In the AxiOm CLI, `axiom update` updates the CLI itself; update subscriptions with `axiom sub update`. Uninstalling AxiOm also removes the CLI's autostart tasks.
+## 💬 Помощь
 
-The AxiOm CLI keeps its own data in `~/.config/axiom/cli` (Linux) / `%APPDATA%\AxiOm\cli` (Windows) and its own services/tasks (`axiom*`), so it does not interfere with a standalone SBX installation.
+- В приложении: «Поддержка» → новое обращение.
+- На сайте: [axiomlabs.club/support](https://axiomlabs.club/support).
+- Новости и обновления — в [Telegram-канале](https://t.me/AxiOm_freedom).
 
-With AppImage, use `./AxiOm.AppImage cli <command>` instead; it downloads the CLI on first use. If the download fails, the desktop app is still available.
+<details>
+<summary><b>🌐 English</b></summary>
 
-The app and the CLI share one VPN state and one selected server. Each app release also carries `AxiOm-cli-linux-amd64.tar.gz` and `AxiOm-cli-windows-amd64.zip` with the latest SBX, 1.4.0 or newer (`cli-assets.yml`, or manually `scripts/package_cli_assets.sh --upload <tag>`), so the old CLI (`cli-v0.0.x`) upgrades itself to SBX via `axiom update`; a manually unpacked old CLI is replaced by the app after an update.
+<br>
 
-## Build
+**AxiOm** is a VPN client for Android, Windows and Linux running on its own core, built for Russian networks.
 
-Standard Flutter project. Fetch the native sing-box core libs via the
-Makefile targets, then:
+- **Own core:** your ISP can't see which foreign sites you open or swap them for block pages.
+- **Works under carrier allow-lists:** AxiOm detects them and, on Android, offers **AxiOm Telemost**, a backup channel through allowed services.
+- **Self-healing:** if a server stops responding, AxiOm moves to the fastest working one; if nothing responds, it tells you why.
+- **Russian sites go direct**, everything else through the VPN; **ads and dangerous sites are blocked** for every app.
+- **In-app support**, home-screen widgets, automatic updates on Android and Windows.
 
-```bash
-flutter pub get
-flutter build windows --release      # desktop
-flutter build apk --release          # android
-```
+Downloads are on the [latest release](https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/latest) page; subscriptions at [axiomlabs.club](https://axiomlabs.club).
 
-### Required secrets (not in this repo)
+</details>
 
-Intentionally git-ignored / externalized:
+## Лицензия
 
-1. **Signing keystore** — `android/key.properties` + `android/app/release.jks`
-   (git-ignored). Provide your own for release builds.
-
-2. **Device-service API key** — the device counter calls a backend API. The key is **not**
-   stored in source; pass it at build time:
-
-   ```bash
-   flutter build apk --release --dart-define=DEVICE_API_KEY=<your_key>
-   flutter build windows --release --dart-define=DEVICE_API_KEY=<your_key>
-   ```
-
-   Without it, the device counter simply stays hidden (everything else works).
-
-## License
-
-See [LICENSE.md](LICENSE.md)
+[GPL v3 с дополнительными условиями](LICENSE.md).
