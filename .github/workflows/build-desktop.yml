@@ -17,6 +17,10 @@ on:
       macos:
         type: boolean
         default: true
+      installer_test:
+        description: Проверить установщик Windows (без галочки windows — уже собранный)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -88,12 +92,6 @@ jobs:
           K="$DEVICE_API_KEY" python -c "import os,sys;t=os.environ['RUNNER_TEMP'];s=open(t+'/raw.log',encoding='utf-8',errors='replace').read();open(t+'/out/build.log','w',encoding='utf-8').write(s.replace(os.environ['K'],'***'))"
           [ $rc = 0 ] && cp dist/*-Setup.exe "$RUNNER_TEMP/out/"
           exit $rc
-      - name: Installer test
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/old.exe" https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/download/v5.0.0/AxiOm-v5.0.0-Setup.exe
-          O=$(cygpath -w "$RUNNER_TEMP")
-          powershell -ExecutionPolicy Bypass -File scripts/test_windows_setup.ps1 -Old "$O\\old.exe" -New "$(ls -d "$RUNNER_TEMP"/out/*-Setup.exe | xargs cygpath -w)" \
-            -Core "${{ steps.v.outputs.core }}" -Out "$O\\out" > "$RUNNER_TEMP/out/setup-test.log" 2>&1
       - name: Publish
         if: always() && steps.v.outputs.sha
         env:
@@ -107,6 +105,34 @@ jobs:
             sleep 5
           done
           gh release upload "$TAG" -R "$SRC_REPO" --clobber * > /dev/null
+
+  installer-test:
+    needs: windows
+    if: ${{ !cancelled() && inputs.installer_test && needs.windows.result != 'failure' }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+      - run: |
+          TAG=desktop-$(git rev-parse --short=7 HEAD)
+          CORE=$(sed -n 's/^CORE_TAG=\([^ #]*\).*/\1/p' scripts/fetch_core.sh)
+          mkdir -p C:/t/out && cd C:/t
+          gh release download "$TAG" -R "$SRC_REPO" -p '*-Setup.exe' -O new.exe
+          curl -fsSL -o old.exe https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/download/v5.0.0/AxiOm-v5.0.0-Setup.exe
+          rc=0
+          env -u GH_TOKEN powershell -ExecutionPolicy Bypass -File "$GITHUB_WORKSPACE/scripts/test_windows_setup.ps1" -Old 'C:\t\old.exe' -New 'C:\t\new.exe' -Core "$CORE" -Out 'C:\t\out' > out/setup-test.log 2>&1 || rc=$?
+          gh release upload "$TAG" -R "$SRC_REPO" --clobber out/* > /dev/null
+          exit $rc
 
   macos:
     if: inputs.macos
