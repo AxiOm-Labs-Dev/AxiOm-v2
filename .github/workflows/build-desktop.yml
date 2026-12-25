@@ -1,0 +1,173 @@
+name: Desktop build
+
+# Сборка AxiOm для Windows и macOS из закрытого исходного кода. Запуск только вручную.
+# Журнал этого репозитория виден всем, поэтому вывод сборки сюда не печатается: он и готовые
+# файлы уходят в закрытый репозиторий, предварительным релизом desktop-<коммит>.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Ветка или коммит исходного кода
+        required: true
+        default: release/5.1
+        type: string
+      windows:
+        type: boolean
+        default: true
+      macos:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  SRC_REPO: AxiOm-Labs-Dev/AxiOm-v2-dev
+  CORE_REPO: AxiOm-Labs-Dev/AxiOm-core-dev
+
+jobs:
+  windows:
+    if: inputs.windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+      - id: v
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "core=$(sed -n 's/^CORE_TAG=\([^ #]*\).*/\1/p' scripts/fetch_core.sh)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CORE_REPO }}
+          ref: refs/tags/${{ steps.v.outputs.core }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+          path: core-src
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core-src/go.mod
+          cache: false
+      - name: Core tests
+        working-directory: core-src
+        run: |
+          T=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_grpc,with_awg,tfogo_checklinkname0,with_conntrack
+          {
+            (cd axiom-sing-box && go test -tags $T ./experimental/libbox -run TestFileManager -v) &&
+            go test -tags $T ./v2/acore -run TestServiceModeStartsWithEmbeddedLists -v
+          } > "$RUNNER_TEMP/out/core-test.log" 2>&1
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.7
+          channel: stable
+      - name: Tools
+        shell: pwsh
+        run: |
+          choco upgrade innosetup -y --no-progress *> "$env:RUNNER_TEMP\out\tools.log"
+          nuget install Microsoft.Web.WebView2 -OutputDirectory "$env:USERPROFILE\.nuget\packages" -NonInteractive *>> "$env:RUNNER_TEMP\out\tools.log"
+      - name: Build
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+          DEVICE_API_KEY: ${{ secrets.DEVICE_API_KEY }}
+        run: |
+          [ -n "$DEVICE_API_KEY" ] || { echo "no key"; exit 1; }
+          rm -rf core-src
+          printf 'DEVICE_API_KEY=%s\n' "$DEVICE_API_KEY" > .env
+          rc=0
+          { bash scripts/fetch_core.sh windows && env -u GH_TOKEN powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1; } > "$RUNNER_TEMP/raw.log" 2>&1 || rc=$?
+          rm -f .env
+          K="$DEVICE_API_KEY" python -c "import os,sys;t=os.environ['RUNNER_TEMP'];s=open(t+'/raw.log',encoding='utf-8',errors='replace').read();open(t+'/out/build.log','w',encoding='utf-8').write(s.replace(os.environ['K'],'***'))"
+          [ $rc = 0 ] && cp dist/*-Setup.exe "$RUNNER_TEMP/out/"
+          exit $rc
+      - name: Installer test
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/old.exe" https://github.com/AxiOm-Labs-Dev/AxiOm-v2/releases/download/v5.0.0/AxiOm-v5.0.0-Setup.exe
+          O=$(cygpath -w "$RUNNER_TEMP")
+          powershell -ExecutionPolicy Bypass -File scripts/test_windows_setup.ps1 -Old "$O\\old.exe" -New "$(ls -d "$RUNNER_TEMP"/out/*-Setup.exe | xargs cygpath -w)" \
+            -Core "${{ steps.v.outputs.core }}" -Out "$O\\out" > "$RUNNER_TEMP/out/setup-test.log" 2>&1
+      - name: Publish
+        if: always() && steps.v.outputs.sha
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+          TAG: desktop-${{ steps.v.outputs.sha }}
+        run: &publish |
+          cd "$RUNNER_TEMP/out"
+          for i in 1 2 3; do
+            gh release view "$TAG" -R "$SRC_REPO" > /dev/null 2>&1 && break
+            gh release create "$TAG" -R "$SRC_REPO" --prerelease --target "$(gh api "repos/$SRC_REPO/commits/${TAG#desktop-}" -q .sha)" --title "$TAG" --notes "Сборка для проверки, не для раздачи." > /dev/null 2>&1 && break
+            sleep 5
+          done
+          gh release upload "$TAG" -R "$SRC_REPO" --clobber * > /dev/null
+
+  macos:
+    if: inputs.macos
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+      - id: v
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "core=$(sed -n 's/^CORE_TAG=\([^ #]*\).*/\1/p' scripts/fetch_core.sh)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CORE_REPO }}
+          ref: refs/tags/${{ steps.v.outputs.core }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+          path: core-src
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core-src/go.mod
+          cache: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.7
+          channel: stable
+      - name: Build
+        env:
+          CORE_SRC: ${{ github.workspace }}/core-src
+          DEVICE_API_KEY: ${{ secrets.DEVICE_API_KEY }}
+        run: |
+          [ -n "$DEVICE_API_KEY" ] || { echo "no key"; exit 1; }
+          rc=0
+          { bash scripts/build_core_macos.sh && bash scripts/build_macos.sh; } > "$RUNNER_TEMP/raw.log" 2>&1 || rc=$?
+          K="$DEVICE_API_KEY" python3 -c "import os;t=os.environ['RUNNER_TEMP'];s=open(t+'/raw.log',encoding='utf-8',errors='replace').read();open(t+'/out/build-macos.log','w',encoding='utf-8').write(s.replace(os.environ['K'],'***'))"
+          [ $rc = 0 ] && cp dist/*.dmg axiom-core/bin/axiom-service.version "$RUNNER_TEMP/out/"
+          exit $rc
+      - name: Install and launch test
+        run: |
+          {
+            set -x
+            M=$(hdiutil attach -nobrowse "$RUNNER_TEMP"/out/*.dmg | grep -o '/Volumes/.*')
+            cp -R "$M/AxiOm.app" /Applications/ && hdiutil detach "$M"
+            A=/Applications/AxiOm.app; S=$A/Contents/Resources/axiom-service
+            codesign --verify --deep "$A" && "$S" version
+            sudo "$S" install --owner "$(id -un)"; sleep 5
+            pgrep -fl axiom-service
+            open "$A"; sleep 25; pgrep -fl 'AxiOm.app/Contents/MacOS'
+            screencapture -x "$RUNNER_TEMP/out/screen-macos.png" || true
+            osascript -e 'quit app "AxiOm"' || pkill -f 'AxiOm.app/Contents/MacOS' || true
+            sleep 3; sudo "$S" uninstall
+          } > "$RUNNER_TEMP/out/macos-test.log" 2>&1
+      - name: Publish
+        if: always() && steps.v.outputs.sha
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+          TAG: desktop-${{ steps.v.outputs.sha }}
+        run: *publish
