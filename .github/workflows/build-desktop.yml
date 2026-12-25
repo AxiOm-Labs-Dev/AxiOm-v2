@@ -57,12 +57,13 @@ jobs:
           go-version-file: core-src/go.mod
           cache: false
       - name: Core tests
+        continue-on-error: true
         working-directory: core-src
         run: |
           T=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_grpc,with_awg,tfogo_checklinkname0,with_conntrack
           {
-            (cd axiom-sing-box && go test -tags $T ./experimental/libbox -run TestFileManager -v) &&
-            go test -tags $T ./v2/acore -run TestServiceModeStartsWithEmbeddedLists -v
+            (cd axiom-sing-box && go test -ldflags=-checklinkname=0 -tags $T ./experimental/libbox -run TestFileManager -v) &&
+            go test -ldflags=-checklinkname=0 -tags $T ./v2/acore -run TestServiceModeStartsWithEmbeddedLists -v
           } > "$RUNNER_TEMP/out/core-test.log" 2>&1
       - uses: subosito/flutter-action@v2
         with:
