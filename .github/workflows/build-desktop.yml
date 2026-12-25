@@ -17,10 +17,10 @@ on:
       macos:
         type: boolean
         default: true
-      installer_test:
-        description: Проверить установщик Windows (без галочки windows — уже собранный)
-        type: boolean
-        default: true
+      build:
+        description: Что проверять, если не собираем (предварительный релиз desktop-…)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -108,7 +108,7 @@ jobs:
 
   installer-test:
     needs: windows
-    if: ${{ !cancelled() && inputs.installer_test && needs.windows.result != 'failure' }}
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || (needs.windows.result == 'skipped' && inputs.build != '')) }}
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -116,6 +116,7 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+      BUILD: ${{ inputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -124,7 +125,7 @@ jobs:
           token: ${{ secrets.BUILD_TOKEN }}
           persist-credentials: false
       - run: |
-          TAG=desktop-$(git rev-parse --short=7 HEAD)
+          TAG=${BUILD:-desktop-$(git rev-parse --short=7 HEAD)}
           CORE=$(sed -n 's/^CORE_TAG=\([^ #]*\).*/\1/p' scripts/fetch_core.sh)
           mkdir -p C:/t/out && cd C:/t
           gh release download "$TAG" -R "$SRC_REPO" -p '*-Setup.exe' -O new.exe
@@ -177,24 +178,33 @@ jobs:
           K="$DEVICE_API_KEY" python3 -c "import os;t=os.environ['RUNNER_TEMP'];s=open(t+'/raw.log',encoding='utf-8',errors='replace').read();open(t+'/out/build-macos.log','w',encoding='utf-8').write(s.replace(os.environ['K'],'***'))"
           [ $rc = 0 ] && cp dist/*.dmg axiom-core/bin/axiom-service.version "$RUNNER_TEMP/out/"
           exit $rc
-      - name: Install and launch test
-        run: |
-          {
-            set -x
-            M=$(hdiutil attach -nobrowse "$RUNNER_TEMP"/out/*.dmg | grep -o '/Volumes/.*')
-            cp -R "$M/AxiOm.app" /Applications/ && hdiutil detach "$M"
-            A=/Applications/AxiOm.app; S=$A/Contents/Resources/axiom-service
-            codesign --verify --deep "$A" && "$S" version
-            sudo "$S" install --owner "$(id -un)"; sleep 5
-            pgrep -fl axiom-service
-            open "$A"; sleep 25; pgrep -fl 'AxiOm.app/Contents/MacOS'
-            screencapture -x "$RUNNER_TEMP/out/screen-macos.png" || true
-            osascript -e 'quit app "AxiOm"' || pkill -f 'AxiOm.app/Contents/MacOS' || true
-            sleep 3; sudo "$S" uninstall
-          } > "$RUNNER_TEMP/out/macos-test.log" 2>&1
       - name: Publish
         if: always() && steps.v.outputs.sha
         env:
           GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
           TAG: desktop-${{ steps.v.outputs.sha }}
         run: *publish
+
+  macos-test:
+    needs: macos
+    if: ${{ !cancelled() && (needs.macos.result == 'success' || (needs.macos.result == 'skipped' && inputs.build != '')) }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+      BUILD: ${{ inputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+      - run: |
+          TAG=${BUILD:-desktop-$(git rev-parse --short=7 HEAD)}
+          T="$RUNNER_TEMP/t"; mkdir -p "$T/out"
+          gh release download "$TAG" -R "$SRC_REPO" -p '*.dmg' -O "$T/new.dmg"
+          rc=0
+          env -u GH_TOKEN bash scripts/test_macos_app.sh "$T/new.dmg" "$T/out" > "$T/out/macos-test.log" 2>&1 || rc=$?
+          gh release upload "$TAG" -R "$SRC_REPO" --clobber "$T"/out/* > /dev/null
+          exit $rc
