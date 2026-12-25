@@ -21,6 +21,11 @@ on:
         description: Что проверять, если не собираем (предварительный релиз desktop-…)
         type: string
         default: ''
+      mac_runner:
+        description: На каком Mac проверять запуск
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
 
 permissions:
   contents: read
@@ -188,7 +193,7 @@ jobs:
   macos-test:
     needs: macos
     if: ${{ !cancelled() && (needs.macos.result == 'success' || (needs.macos.result == 'skipped' && inputs.build != '')) }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac_runner }}
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
