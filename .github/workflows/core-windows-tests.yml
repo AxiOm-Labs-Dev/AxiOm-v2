@@ -1,0 +1,38 @@
+name: Core tests (Windows)
+
+# Тесты службы ядра на настоящей Windows. Запуск вручную. Журнал виден всем, поэтому печатаются
+# только имена тестов и итог.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Ветка или коммит ядра
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: AxiOm-Labs-Dev/AxiOm-core-dev
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          rc=0
+          go test -v -count=1 -ldflags=-checklinkname=0 ./cmd/axiom-service/ ./v2/servicemode/ > "$RUNNER_TEMP/t.log" 2>&1 || rc=$?
+          grep -E '^\s*--- |^(ok|FAIL|PASS|panic)' "$RUNNER_TEMP/t.log" | cut -c1-160 || true
+          exit $rc
