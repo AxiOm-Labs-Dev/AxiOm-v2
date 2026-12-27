@@ -17,6 +17,11 @@ on:
         required: true
         type: string
 
+      hang:
+        description: Подвесить прежнюю службу перед обновлением
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -34,6 +39,7 @@ jobs:
           OLD: ${{ inputs.old }}
           NEW: ${{ inputs.new }}
           CORE: ${{ inputs.core }}
+          HANG: ${{ inputs.hang }}
         run: |
           $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -53,10 +59,14 @@ jobs:
           Setup "$pwd\old.exe" "$pwd\old.log"; Start-Sleep 5
           Start-Process "$App\AxiOm.exe" -WorkingDirectory $App; Start-Sleep 25
           [void](Show 'прежняя версия')
+          if ($env:HANG -eq 'true') {
+            Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);'
+            Get-Process axiom-service | ForEach-Object { Write-Host "подвешена служба, PID $($_.Id): $([W.N]::NtSuspendProcess($_.Handle))" }
+          }
           Setup "$pwd\new.exe" "$pwd\new.log"; Start-Sleep 8
           $a = Show 'после обновления'
-          $o = & "$App\axiom-service.exe" install --owner $owner 2>&1; Write-Host "переустановка: код $LASTEXITCODE $o"; Start-Sleep 5
+          $t = Get-Date; $o = & "$App\axiom-service.exe" install --owner $owner 2>&1; Write-Host "за $([int]((Get-Date) - $t).TotalSeconds) с"; Write-Host "переустановка: код $LASTEXITCODE $o"; Start-Sleep 5
           $b = Show 'после переустановки'
-          Select-String -Path new.log -Pattern 'service|AxiOmService|Permissions|restart|in use' | Select-Object -Last 25 | ForEach-Object { $_.Line }
+          Select-String -Path new.log -Pattern 'service|AxiOmService|Permissions|restart|in use|error|abort|retry|exception|DeleteFile|rename' | Select-Object -Last 45 | ForEach-Object { $_.Line }
           Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager'} -MaxEvents 60 -ErrorAction SilentlyContinue | Where-Object Message -match 'AxiOm' | ForEach-Object { "$($_.TimeCreated) $($_.Message)" }
           if ($a -ne $env:CORE -or $b -ne $env:CORE) { exit 1 }
