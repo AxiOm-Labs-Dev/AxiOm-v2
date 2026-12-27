@@ -1,0 +1,62 @@
+name: Upgrade test (Windows)
+
+# Обновление между опубликованными версиями на чистой Windows. Только вручную, без секретов.
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: Файл прежней версии (ссылка на Setup.exe)
+        required: true
+        type: string
+      new:
+        description: Файл новой версии (ссылка на Setup.exe)
+        required: true
+        type: string
+      core:
+        description: Ожидаемая версия службы, например axiom-v5.0.40
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - shell: powershell
+        env:
+          OLD: ${{ inputs.old }}
+          NEW: ${{ inputs.new }}
+          CORE: ${{ inputs.core }}
+        run: |
+          $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $App = "$env:ProgramFiles\AxiOm"; $Dir = "$env:ProgramData\AxiOm\service"; $owner = "$env:USERDOMAIN\$env:USERNAME"
+          function Show($what) {
+            $svc = Get-Service AxiOmService -ErrorAction SilentlyContinue
+            $json = try { (Get-Content "$Dir\service.json" -Raw -ErrorAction Stop | ConvertFrom-Json).version } catch { "нет: $_" }
+            Write-Host "== $what | служба: $($svc.Status) | service.json: $json | файл: $(& "$App\axiom-service.exe" version | Select-Object -First 1)"
+            return $json
+          }
+          function Setup($exe, $log) {
+            $p = Start-Process $exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /OWNER=`"$owner`" /LOG=$log" -PassThru
+            if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host 'установщик завис' }
+            Write-Host "код установщика: $($p.ExitCode)"
+          }
+          Invoke-WebRequest $env:OLD -OutFile old.exe; Invoke-WebRequest $env:NEW -OutFile new.exe
+          Setup "$pwd\old.exe" "$pwd\old.log"; Start-Sleep 5
+          Start-Process "$App\AxiOm.exe" -WorkingDirectory $App; Start-Sleep 25
+          [void](Show 'прежняя версия')
+          Setup "$pwd\new.exe" "$pwd\new.log"; Start-Sleep 8
+          $a = Show 'после обновления'
+          $o = & "$App\axiom-service.exe" install --owner $owner 2>&1; Write-Host "переустановка: код $LASTEXITCODE $o"; Start-Sleep 5
+          $b = Show 'после переустановки'
+          Select-String -Path new.log -Pattern 'service|AxiOmService|Permissions|restart|in use' | Select-Object -Last 25 | ForEach-Object { $_.Line }
+          Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager'} -MaxEvents 60 -ErrorAction SilentlyContinue | Where-Object Message -match 'AxiOm' | ForEach-Object { "$($_.TimeCreated) $($_.Message)" }
+          if ($a -ne $env:CORE -or $b -ne $env:CORE) { exit 1 }
