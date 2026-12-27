@@ -1,6 +1,6 @@
 name: Upgrade test (Windows)
 
-# Обновление между опубликованными версиями на чистой Windows. Только вручную, без секретов.
+# Обновление между версиями на чистой Windows. Только вручную. new — ссылка или desktop-<коммит> (ещё не выпущенная сборка).
 on:
   workflow_dispatch:
     inputs:
@@ -40,6 +40,7 @@ jobs:
           NEW: ${{ inputs.new }}
           CORE: ${{ inputs.core }}
           HANG: ${{ inputs.hang }}
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
         run: |
           $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -55,7 +56,7 @@ jobs:
             if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host 'установщик завис' }
             Write-Host "код установщика: $($p.ExitCode)"
           }
-          Invoke-WebRequest $env:OLD -OutFile old.exe; Invoke-WebRequest $env:NEW -OutFile new.exe
+          Invoke-WebRequest $env:OLD -OutFile old.exe; if ($env:NEW -like 'desktop-*') { gh release download $env:NEW -R AxiOm-Labs-Dev/AxiOm-v2-dev -p '*Setup.exe' -O new.exe } else { Invoke-WebRequest $env:NEW -OutFile new.exe }; Remove-Item Env:GH_TOKEN
           Setup "$pwd\old.exe" "$pwd\old.log"; Start-Sleep 5
           Start-Process "$App\AxiOm.exe" -WorkingDirectory $App; Start-Sleep 25
           [void](Show 'прежняя версия')
