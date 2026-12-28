@@ -21,6 +21,10 @@ on:
         description: Подвесить прежнюю службу перед обновлением
         type: boolean
         default: false
+      service:
+        description: Обновлять как служба (LocalSystem, /PROGRESS) и проверить, что AxiOm открылся сам
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +44,7 @@ jobs:
           NEW: ${{ inputs.new }}
           CORE: ${{ inputs.core }}
           HANG: ${{ inputs.hang }}
+          SERVICE: ${{ inputs.service }}
           GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
         run: |
           $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
@@ -64,7 +69,19 @@ jobs:
             Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);'
             Get-Process axiom-service | ForEach-Object { Write-Host "подвешена служба, PID $($_.Id): $([W.N]::NtSuspendProcess($_.Handle))" }
           }
-          Setup "$pwd\new.exe" "$pwd\new.log"; Start-Sleep 8
+          if ($env:SERVICE -eq 'true') {
+            $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $adm = ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            Write-Host "сеанс: $((Get-Process -Id $PID).SessionId), права администратора: $adm"; query session 2>&1
+            $arg = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /OWNER=`"$($id.User.Value)`" /DIR=`"$App`" /PROGRESS=`"$pwd\progress.txt`" /LOG=`"$pwd\new.log`""
+            Register-ScheduledTask -TaskName axupd -Action (New-ScheduledTaskAction -Execute "$pwd\new.exe" -Argument $arg) -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) | Out-Null
+            Start-ScheduledTask axupd; Start-Sleep 5
+            for ($i = 0; $i -lt 60 -and (Get-ScheduledTask axupd).State -eq 'Running'; $i++) { Start-Sleep 5 }
+            Write-Host "код установщика: $((Get-ScheduledTaskInfo axupd).LastTaskResult)"; Start-Sleep 8
+            $ax = Get-CimInstance Win32_Process -Filter "Name='AxiOm.exe'"
+            if ($ax) { $ax | ForEach-Object { Write-Host "AxiOm открыт: сеанс $($_.SessionId), пользователь $((Invoke-CimMethod $_ GetOwner).User)" } } else { Write-Host 'AxiOm НЕ открыт' }
+            Get-ChildItem C:\Windows\Temp, C:\Windows\SystemTemp -Filter 'AxiOm-Setup-ui.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Encoding utf8 | Select-Object -Last 12 }
+          } else { Setup "$pwd\new.exe" "$pwd\new.log"; Start-Sleep 8 }
           $a = Show 'после обновления'
           $t = Get-Date; $o = & "$App\axiom-service.exe" install --owner $owner 2>&1; Write-Host "за $([int]((Get-Date) - $t).TotalSeconds) с"; Write-Host "переустановка: код $LASTEXITCODE $o"; Start-Sleep 5
           $b = Show 'после переустановки'
