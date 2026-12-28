@@ -80,6 +80,31 @@ jobs:
             Write-Host "код установщика: $((Get-ScheduledTaskInfo axupd).LastTaskResult)"; Start-Sleep 8
             $ax = Get-CimInstance Win32_Process -Filter "Name='AxiOm.exe'"
             if ($ax) { $ax | ForEach-Object { Write-Host "AxiOm открыт: сеанс $($_.SessionId), пользователь $((Invoke-CimMethod $_ GetOwner).User)" } } else { Write-Host 'AxiOm НЕ открыт' }
+            if (-not $ax) {
+              # Здесь все с правами администратора, и установщик AxiOm нарочно не открывает. Те же вызовы без этого запрета.
+              @'
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class L {
+            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct SI { public int cb; public string r; public string desktop; public string title; public int x,y,xs,ys,xc,yc,fill,flags; public short show, r2; public IntPtr r3,i,o,e; }
+            [StructLayout(LayoutKind.Sequential)] public struct PI { public IntPtr p,t; public int pid,tid; }
+            [DllImport("wtsapi32.dll", SetLastError=true)] static extern bool WTSQueryUserToken(int s, out IntPtr t);
+            [DllImport("userenv.dll", SetLastError=true)] static extern bool CreateEnvironmentBlock(out IntPtr e, IntPtr t, bool i);
+            [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr t, string a, System.Text.StringBuilder c, IntPtr pa, IntPtr ta, bool i, int f, IntPtr e, string d, ref SI si, out PI pi);
+            public static string Run(int session, string exe, string dir) {
+              IntPtr t, e; if (!WTSQueryUserToken(session, out t)) return "token " + Marshal.GetLastWin32Error();
+              if (!CreateEnvironmentBlock(out e, t, false)) return "env " + Marshal.GetLastWin32Error();
+              var si = new SI(); si.cb = Marshal.SizeOf(si); si.desktop = "winsta0\\default"; PI pi;
+              if (!CreateProcessAsUserW(t, exe, new System.Text.StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0x400, e, dir, ref si, out pi)) return "create " + Marshal.GetLastWin32Error();
+              return "ok " + pi.pid; } }
+          "@
+          [L]::Run(SESSION, "$env:ProgramFiles\AxiOm\AxiOm.exe", "$env:ProgramFiles\AxiOm") | Out-File C:\Windows\Temp\axlaunch.txt
+          '@.Replace('SESSION', "$((Get-Process -Id $PID).SessionId)") | Set-Content C:\Windows\Temp\axlaunch.ps1 -Encoding utf8BOM
+              Register-ScheduledTask -TaskName axlaunch -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\axlaunch.ps1') -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) | Out-Null
+              Start-ScheduledTask axlaunch; Start-Sleep 30
+              Write-Host "запуск от службы: $(Get-Content C:\Windows\Temp\axlaunch.txt)"
+              Get-CimInstance Win32_Process -Filter "Name='AxiOm.exe'" | ForEach-Object { $g = Get-Process -Id $_.ProcessId; Write-Host "AxiOm после запуска от службы: сеанс $($_.SessionId), пользователь $((Invoke-CimMethod $_ GetOwner).User), окно '$($g.MainWindowTitle)' $($g.MainWindowHandle)" }
+            }
             Get-ChildItem C:\Windows\Temp, C:\Windows\SystemTemp -Filter 'AxiOm-Setup-ui.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Encoding utf8 | Select-Object -Last 12 }
           } else { Setup "$pwd\new.exe" "$pwd\new.log"; Start-Sleep 8 }
           $a = Show 'после обновления'
