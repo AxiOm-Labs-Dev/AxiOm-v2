@@ -36,3 +36,34 @@ jobs:
           go test -v -count=1 -ldflags=-checklinkname=0 ./cmd/axiom-service/ ./v2/servicemode/ > "$RUNNER_TEMP/t.log" 2>&1 || rc=$?
           grep -E '^\s*--- |^(ok|FAIL|PASS|panic)' "$RUNNER_TEMP/t.log" | cut -c1-160 || true
           exit $rc
+
+  killswitch:
+    # Kill switch включается на самой машине: другим программам сеть закрыта, службе — нет.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: AxiOm-Labs-Dev/AxiOm-core-dev
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.BUILD_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          rc=0
+          TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_grpc,with_awg,tfogo_checklinkname0
+          CGO_ENABLED=0 go test -c -tags $TAGS -ldflags=-checklinkname=0 -o ks.test.exe ./v2/acore > "$RUNNER_TEMP/b.log" 2>&1 || { tail -3 "$RUNNER_TEMP/b.log"; exit 1; }
+          run=(./ks.test.exe); [ "$RUNNER_OS" = Linux ] && run=(sudo --preserve-env=AXIOM_KS_LIVE ./ks.test.exe)
+          AXIOM_KS_LIVE=https://axiomlabs.club/ "${run[@]}" -test.v -test.run ThroughKillSwitch > "$RUNNER_TEMP/k.log" 2>&1 || rc=$?
+          grep -E '^\s*--- |^(ok|FAIL|PASS|panic)|_test.go' "$RUNNER_TEMP/k.log" | cut -c1-200 || true
+          exit $rc
